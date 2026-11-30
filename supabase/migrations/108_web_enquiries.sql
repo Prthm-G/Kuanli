@@ -12,8 +12,10 @@
 --    web_enquiry_sync: per-site poll state (last good poll, failures in a row, last error, last ops alert).
 -- 2. ingest_web_enquiry(account, counsellor, intake pipeline, enquiry): atomic, idempotent per key, never raises (an
 --    error comes back as {status: 'error', message}). As 100 does for a form lead: find the contact by phone or create
---    it (source 'organic'); unless the student is in an active admission (newest deal won, or open at Application
---    Started or later: it stays with its counsellor, the alert says who), the counsellor takes over: owner, the
+--    it (source 'organic'). A student in an active admission (newest deal won, or open at Application Started or later)
+--    stays with its counsellor, and so does (owner decision 30 Nov: the form is public) a lead someone else already
+--    owns unless its newest deal is Lost / Not Interested; the alert then goes to that owner's counsellor. Otherwise the
+--    website counsellor takes over: owner, the
 --    ordinary-number chats, the newest deal (a lost one is reopened) or a new deal on the intake board's New Lead,
 --    snoozed 30 days from the Lost sweep, branch Patiala (PTA) when the lead has none. One note with the enquiry.
 --    As 101 does: tag "Website lead (SK)", open to the team (not a student in admission), and a chat on the primary
@@ -130,6 +132,8 @@ DECLARE
   v_stage_pos integer;
   v_app_pos   integer;
   v_protected boolean := false;
+  v_kept      boolean := false;
+  v_to        public.counsellors%ROWTYPE;
   v_first_st  uuid;
   v_reopened  boolean := false;
   v_conv      uuid;
@@ -207,9 +211,19 @@ BEGIN
       v_protected := v_deal.status = 'won'
         OR (coalesce(v_deal.status, 'open') <> 'lost' AND v_stage NOT IN ('Lost', 'Not Interested') AND v_app_pos IS NOT NULL AND v_stage_pos >= v_app_pos);
     END IF;
+    -- Owner decision 30 Nov: the website form is public, so a lead someone else already has stays with them. Only a new
+    -- lead, an unowned one, one already the website counsellor's, or one whose newest deal is Lost / Not Interested moves.
+    -- A kept lead's alert goes to its owner's counsellor (when the owner is one).
+    v_kept := NOT v_protected AND NOT v_new AND v_contact.owner_profile_id IS NOT NULL
+      AND v_contact.owner_profile_id IS DISTINCT FROM v_c.profile_id
+      AND NOT coalesce(v_deal.status = 'lost' OR v_stage IN ('Lost', 'Not Interested'), false);
 
-    IF v_protected THEN
+    IF v_protected OR v_kept THEN
       SELECT full_name INTO v_prev_name FROM public.profiles WHERE id = v_contact.owner_profile_id;
+      IF v_kept THEN
+        SELECT * INTO v_to FROM public.counsellors WHERE account_id = p_account AND profile_id = v_contact.owner_profile_id
+         ORDER BY active DESC, created_at, id LIMIT 1;
+      END IF;
     ELSE
       -- Takeover, as an admin's reassignment in Kuanli does it (098 set_contact_owner): owner and ordinary-number chats.
       PERFORM public.set_owner_trusted(v_contact.id, v_c.profile_id, 'web_enquiry', false);
@@ -253,7 +267,8 @@ BEGIN
 
     v_note := left('SK Institute website enquiry (added automatically), submitted '
       || to_char(v_created AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY HH24:MI') || ' IST'
-      || CASE WHEN v_protected THEN E'\nNot moved: in admission (' || coalesce(v_stage, '?') || ')' ELSE '' END
+      || CASE WHEN v_protected THEN E'\nNot moved: in admission (' || coalesce(v_stage, '?') || ')'
+              WHEN v_kept THEN E'\nNot moved: already with ' || coalesce(v_prev_name, 'another login') ELSE '' END
       || coalesce(E'\nName: ' || v_name, '') || coalesce(E'\nPhone: ' || nullif(v_raw_phone, ''), '')
       || coalesce(E'\nProgramme: ' || CASE WHEN v_program = 'UNSURE' THEN 'Not sure yet' ELSE v_program END, '')
       || coalesce(E'\nMode: ' || CASE v_mode WHEN 'distance' THEN 'Distance' WHEN 'online' THEN 'Online' WHEN 'unsure' THEN 'Not sure yet' END, '')
@@ -261,10 +276,10 @@ BEGIN
     INSERT INTO public.contact_notes (contact_id, account_id, user_id, note_text)
     SELECT v_contact.id, p_account, a.owner_user_id, v_note FROM public.accounts a WHERE a.id = p_account;
 
-    -- Visible as a form lead is (101): tagged, open to the team unless in admission, and in the inbox.
+    -- Visible as a form lead is (101): tagged, open to the team when it moved, and in the inbox.
     INSERT INTO public.contact_tags (contact_id, tag_id) VALUES (v_contact.id, public.web_enquiry_tag(p_account))
     ON CONFLICT (contact_id, tag_id) DO NOTHING;
-    IF NOT v_protected THEN
+    IF NOT v_protected AND NOT v_kept THEN
       UPDATE public.contacts SET open_to_team = true WHERE id = v_contact.id AND NOT open_to_team;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM public.conversations cv WHERE cv.account_id = p_account AND cv.contact_id = v_contact.id
@@ -284,15 +299,17 @@ BEGIN
     v_alert := jsonb_build_object(
       'status', 'new', 'lead_row_id', v_lead_row, 'lead_key', v_key, 'contact_id', v_contact.id, 'contact_was_new', v_new,
       'deal_id', v_deal.id, 'deal_reopened', v_reopened, 'protected', v_protected, 'stage', CASE WHEN v_protected THEN v_stage END,
-      'current_owner', CASE WHEN v_protected THEN v_prev_name END, 'previous_owner', CASE WHEN NOT v_protected THEN v_prev_name END,
+      'kept', v_kept, 'to_owner', v_to.id IS NOT NULL,
+      'current_owner', CASE WHEN v_protected OR v_kept THEN v_prev_name END, 'previous_owner', CASE WHEN NOT v_protected AND NOT v_kept THEN v_prev_name END,
       'was_theirs', NOT v_new AND v_prev IS NOT DISTINCT FROM v_c.profile_id,
       'name', v_name, 'phone', v_phone, 'raw_phone', v_raw_phone, 'program', v_program, 'mode', v_mode, 'city', v_city,
-      'landing_page', v_page, 'counsellor', v_c.display_name,
-      'topic', 'leads-' || lower(regexp_replace(v_c.display_name, '[^A-Za-z0-9]', '', 'g')), 'enquiry_created_at', v_created);
+      'landing_page', v_page, 'counsellor', coalesce(v_to.display_name, v_c.display_name),
+      'topic', 'leads-' || lower(regexp_replace(coalesce(v_to.display_name, v_c.display_name), '[^A-Za-z0-9]', '', 'g')), 'enquiry_created_at', v_created);
     INSERT INTO public.web_enquiry_leads (id, account_id, lead_key, enquiry_created_at, name, phone, program, mode, city, landing_page,
       contact_id, deal_id, counsellor_id, contact_was_new, previous_owner_profile_id, alert, alert_claimed_at)
     VALUES (v_lead_row, p_account, v_key, v_created, v_name, v_phone, v_program, v_mode, v_city, v_page, v_contact.id, v_deal.id,
-      CASE WHEN NOT v_protected THEN v_c.id END, v_new, CASE WHEN NOT v_protected AND v_prev IS DISTINCT FROM v_c.profile_id THEN v_prev END,
+      CASE WHEN NOT v_protected AND NOT v_kept THEN v_c.id END, v_new,
+      CASE WHEN NOT v_protected AND NOT v_kept AND v_prev IS DISTINCT FROM v_c.profile_id THEN v_prev END,
       v_alert, clock_timestamp());
     RETURN v_alert;
   EXCEPTION WHEN others THEN
