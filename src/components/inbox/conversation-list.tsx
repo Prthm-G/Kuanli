@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import type { Conversation, ConversationStatus } from "@/types";
-import { Search, ChevronDown, Phone } from "lucide-react";
+import { Search, ChevronDown, Phone, Users } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { Input } from "@/components/ui/input";
 import {
@@ -31,6 +31,7 @@ import {
   type CounsellorNumberRow,
 } from "@/lib/inbox/numbers";
 import { useAuth } from "@/hooks/use-auth";
+import { holdChipLabel, type LeadHold } from "@/lib/leads/lead-hold";
 import { toast } from "sonner";
 
 interface ConversationListProps {
@@ -141,6 +142,43 @@ export function ConversationList({
   useEffect(() => {
     onConversationsLoadedRef.current = onConversationsLoaded;
   });
+
+  // KB-FIRSTCONTACT: every live hold the viewer can see (lead_holds_for(NULL), 111), for the "With X" chip.
+  // Asked on load, on resync and every 2 minutes while the tab is visible; only the newest answer is applied,
+  // an unchanged answer does not re-render the list, and a failed request keeps the last good map (a hint).
+  const [holds, setHolds] = useState<Map<string, LeadHold>>(() => new Map());
+  const holdsGate = useRef(latestOnly());
+  const holdsJson = useRef("");
+  useEffect(() => {
+    let cancelled = false;
+    const load = () =>
+      holdsGate.current.run(
+        async () => await createClient().rpc("lead_holds_for", { p_contact_ids: null }),
+        ({ data, error }) => {
+          if (cancelled) return;
+          if (error) {
+            console.error("Failed to fetch lead holds:", {
+              message: error.message,
+              code: error.code,
+            });
+            return;
+          }
+          const rows = (data as LeadHold[] | null) ?? [];
+          const json = JSON.stringify(rows);
+          if (json === holdsJson.current) return;
+          holdsJson.current = json;
+          setHolds(new Map(rows.map((h) => [h.contact_id, h])));
+        },
+      );
+    void load();
+    const timer = setInterval(() => {
+      if (!document.hidden) void load();
+    }, 120_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [resyncToken]);
 
   // Every "My leads" request (this fetch and the quiet refreshes below) takes
   // a number; only the newest answer is applied, so a slow poll cannot bring
@@ -399,6 +437,10 @@ export function ConversationList({
                     ? numberLabels?.[conv.phone_number_id]
                     : undefined
                 }
+                holdLabel={holdChipLabel(
+                  conv.contact_id ? holds.get(conv.contact_id) : undefined,
+                  profile?.id,
+                )}
               />
             ))}
           </div>
@@ -414,6 +456,8 @@ interface ConversationItemProps {
   onSelect: (conversation: Conversation) => void;
   /** Human label of the business number this thread belongs to (multi-number). */
   sourceNumber?: string;
+  /** "With Jay": another counsellor is in contact with this lead (KB-FIRSTCONTACT). */
+  holdLabel?: string | null;
 }
 
 function ConversationItem({
@@ -421,6 +465,7 @@ function ConversationItem({
   isActive,
   onSelect,
   sourceNumber,
+  holdLabel,
 }: ConversationItemProps) {
   const contact = conversation.contact;
   const displayName = contact?.name || contact?.phone || "Unknown";
@@ -493,6 +538,17 @@ function ConversationItem({
           >
             <Phone className="h-2.5 w-2.5 shrink-0" />
             <span className="truncate">{sourceNumber}</span>
+          </span>
+        )}
+        {holdLabel && (
+          <span
+            className={cn(
+              "mt-1 inline-flex max-w-full items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200",
+              sourceNumber && "ml-1",
+            )}
+          >
+            <Users className="h-2.5 w-2.5 shrink-0" />
+            <span className="truncate">{holdLabel}</span>
           </span>
         )}
       </div>

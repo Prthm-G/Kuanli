@@ -51,6 +51,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { MessageBubble } from "./message-bubble";
+import { LeadHoldBanner } from "./lead-hold-banner";
 import { MessageActions } from "./message-actions";
 import {
   MessageComposer,
@@ -1159,6 +1160,11 @@ export function MessageThread({
           </DropdownMenu>
         </div>
       </div>
+
+      <LeadHoldBanner
+        contactId={conversation?.contact_id}
+        lastMessageAt={conversation?.last_message_at}
+      />
 
       {/* Messages Area */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4">
