@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
 import { useTotalUnread } from '@/hooks/use-total-unread';
 import { useFollowupDueCount } from '@/hooks/use-followup-due-count';
+import { useCallingLists } from '@/hooks/use-calling-lists';
 import {
   BarChart3,
   ClipboardCheck,
@@ -20,6 +21,7 @@ import {
   ListOrdered,
   LogOut,
   MessageSquare,
+  PhoneCall,
   Settings,
   Shield,
   TrendingUp,
@@ -87,6 +89,8 @@ interface NavItem {
   ownerOnly?: boolean;
   /** Shown only to owner and admin (see `canViewMoney`). */
   adminOnly?: boolean;
+  /** Shown only to a user who has a calling list (see `useCallingLists`). */
+  callingList?: boolean;
 }
 
 const navItems: NavItem[] = [
@@ -94,6 +98,12 @@ const navItems: NavItem[] = [
   { href: '/inbox', label: 'Inbox', icon: MessageSquare },
   { href: '/queue', label: 'Work Queue', icon: ListOrdered },
   { href: '/follow-ups', label: 'Follow-ups', icon: ClipboardCheck },
+  {
+    href: '/calling-list',
+    label: 'Calling List',
+    icon: PhoneCall,
+    callingList: true,
+  },
   { href: '/contacts', label: 'Contacts', icon: Users },
   { href: '/pipelines', label: 'Pipelines', icon: GitBranch },
   { href: '/applications', label: 'Applications', icon: FileCheck },
@@ -120,6 +130,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
   const { profile, profileLoading, account, accountRole, signOut } = useAuth();
   const totalUnread = useTotalUnread();
   const followupsDue = useFollowupDueCount();
+  const { lists: callingLists } = useCallingLists();
   // Only surface the account-name strip when it actually carries
   // information. A solo user's personal account is named after them
   // (the 017 signup trigger seeds it from `full_name`), so showing it
@@ -223,7 +234,8 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                 (item) =>
                   (!item.ownerOnly ||
                     (accountRole !== null && canViewGrowth(accountRole))) &&
-                  (!item.adminOnly || canViewMoney(accountRole))
+                  (!item.adminOnly || canViewMoney(accountRole)) &&
+                  (!item.callingList || callingLists.length > 0)
               )
               .map((item) => {
               const isActive =

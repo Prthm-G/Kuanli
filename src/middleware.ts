@@ -69,6 +69,7 @@ export async function middleware(request: NextRequest) {
     '/queue',
     '/contacts',
     '/follow-ups',
+    '/calling-list',
     '/pipelines',
     '/applications',
     '/reports',
