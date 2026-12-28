@@ -46,6 +46,7 @@ import {
   statusesOverwritableBy,
 } from '@/lib/whatsapp/message-status';
 import type { MessageStatus } from '@/types';
+import { serverFetch } from '@/lib/supabase/internal-fetch';
 
 // SP3b: mark the lead's assignment reached and keep the bot quiet on their
 // 79019 chat. Never blocks the inbound (already stored): failures are logged.
@@ -122,7 +123,8 @@ function supabaseAdmin() {
   if (!_adminClient) {
     _adminClient = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+      { global: { fetch: serverFetch } }
     );
   }
   return _adminClient;

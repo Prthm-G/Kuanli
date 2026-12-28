@@ -36,6 +36,7 @@ import {
   reportConversion,
   type ConversionEventName,
 } from '@/lib/meta/conversions';
+import { serverFetch } from '@/lib/supabase/internal-fetch';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let _admin: any = null;
@@ -43,7 +44,8 @@ function supabaseAdmin() {
   if (!_admin) {
     _admin = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+      { global: { fetch: serverFetch } }
     );
   }
   return _admin;

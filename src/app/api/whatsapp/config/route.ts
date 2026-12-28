@@ -8,6 +8,7 @@ import {
 } from '@/lib/whatsapp/meta-api'
 import { encrypt, decrypt } from '@/lib/whatsapp/encryption'
 import { getPrimaryConfig } from '@/lib/whatsapp/config-resolver'
+import { serverFetch } from '@/lib/supabase/internal-fetch'
 
 /**
  * Resolve the caller's account_id from their profile. Inlined here
@@ -42,7 +43,8 @@ function supabaseAdmin() {
   if (!_adminClient) {
     _adminClient = createAdminClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+      { global: { fetch: serverFetch } },
     )
   }
   return _adminClient
