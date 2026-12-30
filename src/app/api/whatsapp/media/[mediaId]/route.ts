@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { isMediaGone, loadMedia } from '@/lib/whatsapp/private-media'
+import {
+  isMediaGone,
+  isPastMetaRetention,
+  loadMedia,
+} from '@/lib/whatsapp/private-media'
 
 export async function GET(
   request: Request,
@@ -54,7 +58,7 @@ export async function GET(
     // not theirs to fetch.
     const { data: visible, error: visibleError } = await supabase
       .from('messages')
-      .select('id')
+      .select('id, sender_type, created_at')
       .eq('media_url', `/api/whatsapp/media/${mediaId}`)
       // The predicate of the partial index messages_proxied_media_url (094).
       .like('media_url', '/api/whatsapp/media/%')
@@ -65,7 +69,11 @@ export async function GET(
 
     // Kuanli's own copy first; Meta only holds the file for 7 days. A file
     // fetched from Meta here is kept for next time.
-    const { buffer, contentType } = await loadMedia(accountId, mediaId)
+    const { buffer, contentType } = await loadMedia(
+      accountId,
+      mediaId,
+      !isPastMetaRetention(visible[0])
+    )
 
     return new Response(new Uint8Array(buffer), {
       status: 200,

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   user: { id: 'user-1' } as { id: string } | null,
-  visible: [] as { id: string }[],
+  visible: [] as { id: string; sender_type?: string; created_at?: string }[],
   visibleError: null as unknown,
   messageFilters: [] as [string, unknown][],
   getMediaUrl: vi.fn(),
@@ -204,5 +204,31 @@ describe('GET /api/whatsapp/media/[mediaId]', () => {
     expect((await get('9000000000001')).status).toBe(200);
     expect(error).toHaveBeenCalledTimes(1);
     error.mockRestore();
+  });
+
+  it.each([
+    ['customer', 9, 410, 0],
+    ['agent', 9, 410, 0],
+    ['customer', 7, 200, 1],
+    ['bot', 20, 200, 1],
+    ['bot', 32, 410, 0],
+  ])(
+    'a %s file %i days old with no copy: %i, Meta asked %i time(s)',
+    async (sender_type, days, status, asked) => {
+      const created_at = new Date(Date.now() - days * 86_400_000).toISOString();
+      h.visible = [{ id: 'm1', sender_type, created_at }];
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      expect((await get('9000000000001')).status).toBe(status);
+      expect(h.getMediaUrl).toHaveBeenCalledTimes(asked);
+      warn.mockRestore();
+    }
+  );
+
+  it('an old file with our own copy still opens', async () => {
+    h.visible = [
+      { id: 'm1', sender_type: 'customer', created_at: '2026-01-01T00:00:00Z' },
+    ];
+    h.saved = new Blob(['kept'], { type: 'image/png' });
+    expect((await get('9000000000001')).status).toBe(200);
   });
 });

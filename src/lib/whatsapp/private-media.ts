@@ -26,8 +26,26 @@ export interface MediaFile {
 export const privateMediaPath = (accountId: string, mediaId: string) =>
   `account-${accountId}/${mediaId}`;
 
+class MediaExpiredError extends Error {}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Past the time Meta keeps a file: 7 days for media of a webhook (a customer's
+ * message, or an echo of the counsellor's phone), 30 for media the bot sent by
+ * id. One day of slack each. Asking anyway only uses up the app's request
+ * limit, and a new photo cannot be saved while that limit is reached.
+ */
+export const isPastMetaRetention = (
+  message: { sender_type: string; created_at: string },
+  now = Date.now()
+) =>
+  now - Date.parse(message.created_at) >
+  (message.sender_type === 'bot' ? 31 : 8) * DAY_MS;
+
 /** True when Meta says it no longer holds the media, so a retry cannot help. */
 export const isMediaGone = (error: unknown) =>
+  error instanceof MediaExpiredError ||
   /Unsupported get request\. Object with ID '[^']*' does not exist/.test(
     error instanceof Error ? error.message : String(error)
   );
@@ -83,7 +101,8 @@ export async function fetchAndSaveMedia(
 /** Our copy if there is one, else Meta's (which is then kept). */
 export async function loadMedia(
   accountId: string,
-  mediaId: string
+  mediaId: string,
+  askMeta = true
 ): Promise<MediaFile> {
   const { storage } = supabaseAdmin();
   const { data } = await storage
@@ -95,6 +114,7 @@ export async function loadMedia(
       contentType: data.type || 'application/octet-stream',
     };
   }
+  if (!askMeta) throw new MediaExpiredError(`${mediaId} is past Meta's window`);
   const config = await getPrimaryConfig(supabaseAdmin(), accountId);
   return fetchAndSaveMedia(
     storage,
