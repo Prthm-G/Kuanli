@@ -11,7 +11,9 @@ const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Permanently delete one conversation and its message history.
+ * Permanently delete one conversation and its message history. Owner and
+ * admins only: a counsellor cannot delete a chat (the database refuses it
+ * too, migration 116).
  *
  * Migration 028 changes deals.conversation_id to ON DELETE SET NULL, so
  * linked CRM deals survive. RLS and the explicit account predicate prevent
@@ -22,7 +24,7 @@ export async function DELETE(
   { params }: { params: Promise<{ conversationId: string }> },
 ) {
   try {
-    const ctx = await requireRole("agent");
+    const ctx = await requireRole("admin");
     const limit = checkRateLimit(
       `conversation:delete:${ctx.userId}`,
       RATE_LIMITS.adminAction,

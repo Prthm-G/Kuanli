@@ -110,6 +110,7 @@ describe('inboundActions', () => {
       runAutomations: true,
       markArrival: false,
       mirrorMedia: true,
+      keepPrivateMedia: false,
     });
   });
 
@@ -119,7 +120,7 @@ describe('inboundActions', () => {
     ).toMatchObject({ forwardToBot: false, runAutomations: true });
   });
 
-  it('counsellor number: never the bot, no flows or automations, no public media copy, arrival marked', () => {
+  it('counsellor number: never the bot, no flows or automations, private media copy only, arrival marked', () => {
     expect(
       inboundActions(counsellor, { botActive: true, mirrorSetting: true })
     ).toEqual({
@@ -127,6 +128,7 @@ describe('inboundActions', () => {
       runAutomations: false,
       markArrival: true,
       mirrorMedia: false,
+      keepPrivateMedia: true,
     });
   });
 
@@ -138,6 +140,7 @@ describe('inboundActions', () => {
       runAutomations: true,
       markArrival: true,
       mirrorMedia: false,
+      keepPrivateMedia: false,
     });
   });
 });

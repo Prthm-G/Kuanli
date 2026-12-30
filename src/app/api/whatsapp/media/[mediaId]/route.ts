@@ -1,9 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api'
-import { decrypt } from '@/lib/whatsapp/encryption'
-import { getPrimaryConfig } from '@/lib/whatsapp/config-resolver'
-import { supabaseAdmin } from '@/lib/flows/admin-client'
+import { isMediaGone, loadMedia } from '@/lib/whatsapp/private-media'
 
 export async function GET(
   request: Request,
@@ -66,48 +63,27 @@ export async function GET(
       return NextResponse.json({ error: 'Media not found' }, { status: 404 })
     }
 
-    // Fetch and decrypt WhatsApp config. Multi-number (034): media lives on the
-    // shared WABA, so any of the account's numbers can fetch it — use the
-    // primary config's token.
-    let config
-    try {
-      config = await getPrimaryConfig(supabaseAdmin(), accountId)
-    } catch {
-      return NextResponse.json(
-        { error: 'WhatsApp not configured' },
-        { status: 400 }
-      )
-    }
-
-    const accessToken = decrypt(config.access_token)
-
-    // Get the download URL from Meta
-    const mediaInfo = await getMediaUrl({ mediaId, accessToken })
-
-    // Download the binary data
-    const { buffer, contentType } = await downloadMedia({
-      downloadUrl: mediaInfo.url,
-      accessToken,
-    })
+    // Kuanli's own copy first; Meta only holds the file for 7 days. A file
+    // fetched from Meta here is kept for next time.
+    const { buffer, contentType } = await loadMedia(accountId, mediaId)
 
     return new Response(new Uint8Array(buffer), {
       status: 200,
       headers: {
-        'Content-Type': contentType || mediaInfo.mimeType || 'application/octet-stream',
+        'Content-Type': contentType,
         // private: a shared cache must not hand one member's media to another.
         'Cache-Control': 'private, max-age=86400',
       },
     })
   } catch (error) {
     // Meta answers "Unsupported get request. Object with ID '<id>' does not
-    // exist ..." for media it no longer holds (past its 30 days, or some
+    // exist ..." for media it no longer holds (past its 7 days, or some
     // coexistence history media). Retrying cannot help, so it is a 410 with
     // one log line; the inbox shows "<type> unavailable" either way.
     // KB-FIXPASS-20261122: 89 such ids filled the log with stacks, 18-21 Nov.
-    const message = error instanceof Error ? error.message : String(error)
     // Meta's exact wording only: a bad token is a different error (code 190)
     // and still logs in full below.
-    if (/Unsupported get request\. Object with ID '[^']*' does not exist/.test(message)) {
+    if (isMediaGone(error)) {
       const { mediaId } = await params
       console.warn(`[media] ${mediaId} is no longer available on WhatsApp`)
       return NextResponse.json(

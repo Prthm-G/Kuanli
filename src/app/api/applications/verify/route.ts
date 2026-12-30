@@ -4,7 +4,7 @@
 // Verify one application document and archive its bytes.
 //
 // messages.media_url is a proxy over Meta's media store, which
-// expires after ~30 days — verified documents are permanent
+// expires after 7 days — verified documents are permanent
 // records (marksheets, IDs), so verification downloads the file
 // and stores it in the PRIVATE `application-docs` bucket at
 // application-docs/account-<id>/<contact>/<doc>.<ext>.
@@ -27,9 +27,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { hasMinRole, isAccountRole } from '@/lib/auth/roles';
 import { supabaseAdmin } from '@/lib/automations/admin-client';
-import { getPrimaryConfig } from '@/lib/whatsapp/config-resolver';
-import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api';
-import { decrypt } from '@/lib/whatsapp/encryption';
+import { loadMedia } from '@/lib/whatsapp/private-media';
 
 const BUCKET = 'application-docs';
 
@@ -106,13 +104,7 @@ export async function POST(request: Request) {
       )?.[1];
       if (!mediaId) throw new Error('message has no proxied media');
 
-      const config = await getPrimaryConfig(supabaseAdmin(), doc.account_id);
-      const accessToken = decrypt(config.access_token);
-      const mediaInfo = await getMediaUrl({ mediaId, accessToken });
-      const { buffer, contentType } = await downloadMedia({
-        downloadUrl: mediaInfo.url,
-        accessToken,
-      });
+      const { buffer, contentType } = await loadMedia(doc.account_id, mediaId);
 
       const path = `account-${doc.account_id}/${doc.contact_id}/${doc.id}.${extensionFor(contentType)}`;
       const { error: upErr } = await supabaseAdmin()

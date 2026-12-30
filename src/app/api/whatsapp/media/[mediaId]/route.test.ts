@@ -11,7 +11,18 @@ const h = vi.hoisted(() => ({
   getMediaUrl: vi.fn(),
   downloadMedia: vi.fn(),
   getPrimaryConfig: vi.fn(async () => ({ access_token: 'enc' })),
-  admin: { service: true },
+  saved: null as Blob | null,
+  download: vi.fn(async () => ({ data: h.saved, error: null })),
+  upload: vi.fn(async () => ({ error: null as { message: string } | null })),
+  buckets: [] as string[],
+  admin: {
+    storage: {
+      from: (bucket: string) => {
+        h.buckets.push(bucket);
+        return { download: h.download, upload: h.upload };
+      },
+    },
+  },
 }));
 
 vi.mock('@/lib/supabase/server', () => ({
@@ -72,6 +83,9 @@ describe('GET /api/whatsapp/media/[mediaId]', () => {
     h.visible = [];
     h.visibleError = null;
     h.messageFilters = [];
+    h.saved = null;
+    h.buckets = [];
+    vi.clearAllMocks();
     h.getMediaUrl.mockResolvedValue({
       url: 'https://cdn.example.invalid/x',
       mimeType: 'image/jpeg',
@@ -155,6 +169,40 @@ describe('GET /api/whatsapp/media/[mediaId]', () => {
       expect((await get('9000000000001')).status).toBe(500);
     }
     expect(error).toHaveBeenCalledTimes(3);
+    error.mockRestore();
+  });
+
+  // KB-KEEP-CHATS-116
+  it('serves our own copy without asking Meta', async () => {
+    h.visible = [{ id: 'm1' }];
+    h.saved = new Blob(['kept'], { type: 'image/png' });
+    const res = await get('9000000000001');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toBe('image/png');
+    expect(await res.text()).toBe('kept');
+    expect(h.download).toHaveBeenCalledWith('account-acc-1/9000000000001');
+    expect(h.getMediaUrl).not.toHaveBeenCalled();
+  });
+
+  it('never reads our copy for a message the caller cannot see', async () => {
+    h.saved = new Blob(['kept'], { type: 'image/png' });
+    expect((await get('9000000000001')).status).toBe(404);
+    expect(h.download).not.toHaveBeenCalled();
+  });
+
+  it('keeps a private copy of what Meta returns, and still answers when that fails', async () => {
+    h.visible = [{ id: 'm1' }];
+    expect((await get('9000000000001')).status).toBe(200);
+    expect(h.upload).toHaveBeenCalledWith(
+      'account-acc-1/9000000000001',
+      Buffer.from('abc'),
+      { contentType: 'image/jpeg', upsert: true }
+    );
+    expect(new Set(h.buckets)).toEqual(new Set(['private-chat-media']));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    h.upload.mockResolvedValueOnce({ error: { message: 'disk full' } });
+    expect((await get('9000000000001')).status).toBe(200);
+    expect(error).toHaveBeenCalledTimes(1);
     error.mockRestore();
   });
 });

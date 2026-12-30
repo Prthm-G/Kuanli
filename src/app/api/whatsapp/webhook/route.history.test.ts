@@ -14,6 +14,7 @@ type Result = { data: unknown; error: unknown };
 
 const h = vi.hoisted(() => ({
   ops: [] as Op[],
+  uploads: [] as { bucket: string; path: string; body: string }[],
   handler: (() => ({ data: null, error: null })) as (op: Op) => Result,
 }));
 
@@ -63,7 +64,17 @@ vi.mock('@supabase/supabase-js', () => {
       h.ops.push(op);
       return h.handler(op);
     },
-    storage: { from: () => ({}) },
+    storage: {
+      from: (bucket: string) => ({
+        upload: async (path: string, body: Buffer) => {
+          h.uploads.push({ bucket, path, body: body.toString() });
+          return { error: null };
+        },
+        getPublicUrl: (path: string) => ({
+          data: { publicUrl: `https://files.test/${bucket}/${path}` },
+        }),
+      }),
+    },
   };
   return { createClient: () => client };
 });
@@ -484,5 +495,121 @@ describe('webhook: a new person on a live message', () => {
     expect(h.ops.some((o) => o.table === 'rpc:mark_counsellor_reached')).toBe(
       false
     );
+  });
+});
+
+// KB-KEEP-CHATS-116: Meta drops the file after 7 days, or when it is deleted
+// on the phone, so a copy is taken when the message arrives.
+describe('webhook: photos on arrival', () => {
+  const photo = (field: 'messages' | 'smb_message_echoes') => {
+    const message = {
+      id: 'wamid.P1',
+      timestamp: '1739230955',
+      type: 'image',
+      image: { id: '900000000000001', mime_type: 'image/jpeg' },
+    };
+    return {
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: '200000000000001',
+          changes: [
+            {
+              field,
+              value: {
+                messaging_product: 'whatsapp',
+                metadata: {
+                  display_phone_number: BUSINESS,
+                  phone_number_id: PN_COUNSELLOR,
+                },
+                ...(field === 'messages'
+                  ? {
+                      contacts: [{ wa_id: LEAD_A, profile: { name: 'A' } }],
+                      messages: [{ from: LEAD_A, ...message }],
+                    }
+                  : {
+                      message_echoes: [
+                        { from: BUSINESS, to: LEAD_A, ...message },
+                      ],
+                    }),
+              },
+            },
+          ],
+        },
+      ],
+    };
+  };
+  const meta = (first: () => Response) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) =>
+        String(input).startsWith('https://graph.facebook.com/')
+          ? first()
+          : new Response('jpeg-bytes', {
+              headers: { 'content-type': 'image/jpeg' },
+            })
+      )
+    );
+  const found = () => Response.json({ url: 'https://cdn.test/x' });
+
+  beforeEach(() => {
+    h.ops.length = 0;
+    h.uploads.length = 0;
+    for (const m of ['log', 'warn', 'error'] as const)
+      vi.spyOn(console, m).mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['messages', 'smb_message_echoes'] as const)(
+    'counsellor number (%s): private copy, and the link stays behind the media route',
+    async (field) => {
+      h.handler = world({ counsellor: 'yes' });
+      meta(found);
+      await post(photo(field));
+      await settled();
+      expect(h.uploads).toEqual([
+        {
+          bucket: 'private-chat-media',
+          path: 'account-acc/900000000000001',
+          body: 'jpeg-bytes',
+        },
+      ]);
+      expect(inserted().map((r) => r.media_url)).toEqual([
+        '/api/whatsapp/media/900000000000001',
+      ]);
+    }
+  );
+
+  it('shared number: chat-media, as before', async () => {
+    h.handler = world({ counsellor: 'no' });
+    meta(found);
+    await post(photo('messages'));
+    await settled();
+    expect(h.uploads.map((u) => u.bucket)).toEqual(['chat-media']);
+  });
+
+  it.each([
+    [
+      'rate limit: the message keeps its link, so the file can be fetched later',
+      '(#4) Application request limit reached',
+      '/api/whatsapp/media/900000000000001',
+    ],
+    [
+      'gone: no link',
+      "Unsupported get request. Object with ID '900000000000001' does not exist",
+      null,
+    ],
+  ])('%s', async (_name, text, url) => {
+    h.handler = world({ counsellor: 'yes' });
+    meta(() =>
+      Response.json({ error: { message: text, code: 4 } }, { status: 400 })
+    );
+    await post(photo('messages'));
+    await settled();
+    expect(h.uploads).toEqual([]);
+    expect(inserted().map((r) => r.media_url)).toEqual([url]);
   });
 });

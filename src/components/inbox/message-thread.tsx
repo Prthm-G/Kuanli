@@ -1028,7 +1028,7 @@ export function MessageThread({
             </button>
           )}
 
-          <RequireRole min="agent">
+          <RequireRole min="admin">
             <button
               type="button"
               onClick={() => setDeleteDialogOpen(true)}

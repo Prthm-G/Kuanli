@@ -4,6 +4,7 @@ import { createHmac } from 'node:crypto';
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption';
 import { getMediaUrl } from '@/lib/whatsapp/meta-api';
 import { mirrorInboundMedia } from '@/lib/whatsapp/mirror-inbound-media';
+import { fetchAndSaveMedia, isMediaGone } from '@/lib/whatsapp/private-media';
 import {
   botForwardFor,
   classifyInboundMessage,
@@ -598,6 +599,10 @@ async function processEchoChange(
   // after the loop so the webhook inbox replays the delivery; echoes already
   // stored are skipped on the replay (wamid guard).
   let echoFailures = 0;
+  const { mirrorMedia, keepPrivateMedia } = inboundActions(policy, {
+    botActive: null,
+    mirrorSetting: config.mirror_inbound_media !== false,
+  });
   for (const echo of items) {
     try {
       await processEchoItem(
@@ -606,10 +611,13 @@ async function processEchoChange(
         config.user_id,
         decryptedAccessToken,
         phoneNumberId,
-        inboundActions(policy, {
-          botActive: null,
-          mirrorSetting: config.mirror_inbound_media !== false,
-        }).mirrorMedia,
+        mirrorMedia || keepPrivateMedia
+          ? {
+              accountId: config.account_id,
+              folder: 'echo',
+              private: keepPrivateMedia,
+            }
+          : null,
         policy.counsellorNumber
       );
     } catch (err) {
@@ -634,8 +642,8 @@ async function processEchoItem(
   configOwnerUserId: string,
   accessToken: string,
   phoneNumberId: string,
-  // Per-account opt-out for the media mirror (migration 051).
-  mirrorMedia: boolean,
+  // Where the media copy goes; null = no copy (opt-out, migration 051).
+  mirror: MediaMirror | null,
   // A counsellor number (094): a new contact gets no LD lead number.
   counsellorNumber: boolean
 ) {
@@ -667,7 +675,7 @@ async function processEchoItem(
   const { contentText, mediaUrl, mediaType } = await parseMessageContent(
     echo,
     accessToken,
-    mirrorMedia ? { accountId, folder: 'echo' } : null
+    mirror
   );
 
   const ALLOWED_CONTENT_TYPES = new Set([
@@ -946,7 +954,8 @@ async function historyChat(
 async function historyRow(
   conversationId: string,
   planned: PlannedHistoryMessage,
-  accessToken: string
+  accessToken: string,
+  accountId: string
 ) {
   const m = planned.message as unknown as WhatsAppMessage;
   let content: {
@@ -975,7 +984,7 @@ async function historyRow(
           mediaType: null,
           interactiveReplyId: special.interactiveReplyId,
         }
-      : await parseMessageContent(m, accessToken, null);
+      : await parseMessageContent(m, accessToken, { accountId, private: true });
     errorCode = special?.errorCode ?? null;
     errorDetails = special?.errorDetails ?? null;
   }
@@ -1031,7 +1040,7 @@ async function storeHistoryThread(
   const rows = [];
   for (const m of messages) {
     if (already.has(m.message.id)) continue;
-    const row = await historyRow(conversation.id, m, accessToken);
+    const row = await historyRow(conversation.id, m, accessToken, config.account_id);
     if (row) rows.push(row);
   }
 
@@ -1065,11 +1074,11 @@ async function storeHistoryMedia(
   scope: HistoryScope
 ): Promise<'filled' | 'stored' | 'existed' | 'out_of_scope'> {
   const m = planned.message as unknown as WhatsAppMessage;
-  // No copy to the shared bucket: Meta's link through the media proxy only.
+  // A counsellor number's history: the copy goes to the private bucket.
   const { contentText, mediaUrl, mediaType } = await parseMessageContent(
     m,
     accessToken,
-    null
+    { accountId: config.account_id, private: true }
   );
 
   // The placeholder stored from the chunk, if it came first.
@@ -1096,7 +1105,12 @@ async function storeHistoryMedia(
     scope
   );
   if (!conversation) return 'out_of_scope';
-  const row = await historyRow(conversation.id, planned, accessToken);
+  const row = await historyRow(
+    conversation.id,
+    planned,
+    accessToken,
+    config.account_id
+  );
   if (!row) return 'existed';
   const { error } = await supabaseAdmin().from('messages').insert(row);
   if (!error) return 'stored';
@@ -1448,7 +1462,9 @@ async function processMessage(
     : await parseMessageContent(
         message,
         accessToken,
-        actions.mirrorMedia ? { accountId } : null
+        actions.mirrorMedia || actions.keepPrivateMedia
+          ? { accountId, private: actions.keepPrivateMedia }
+          : null
       );
 
   let replyToInternalId: string | null = null;
@@ -1696,6 +1712,14 @@ async function processMessage(
   }
 }
 
+/** Where a copy of a message's media goes. */
+interface MediaMirror {
+  accountId: string;
+  folder?: string;
+  // A counsellor's own number: the private bucket, behind the media proxy.
+  private?: boolean;
+}
+
 async function parseMessageContent(
   message: WhatsAppMessage,
   accessToken: string,
@@ -1705,7 +1729,7 @@ async function parseMessageContent(
   // which Meta hosts and expires exactly like inbound media. Only the
   // composer's own sends are already durable, and those never reach
   // this function.
-  mirror: { accountId: string; folder?: string } | null = null
+  mirror: MediaMirror | null = null
 ) {
   const verifyAndBuildUrl = async (media: {
     id: string;
@@ -1714,6 +1738,16 @@ async function parseMessageContent(
     file_size?: number;
   }): Promise<string | null> => {
     try {
+      if (mirror?.private) {
+        await fetchAndSaveMedia(
+          supabaseAdmin().storage,
+          mirror.accountId,
+          media.id,
+          accessToken,
+          media.mime_type
+        );
+        return `/api/whatsapp/media/${media.id}`;
+      }
       // Called for its side effect of proving the id is fetchable; the
       // CDN url it returns is short-lived, which is exactly why the
       // stored value has to be either a mirror or the proxy pointer.
@@ -1745,7 +1779,10 @@ async function parseMessageContent(
       return `/api/whatsapp/media/${media.id}`;
     } catch (err) {
       console.error('[webhook] media verification failed:', media.id, err);
-      return null;
+      // Only "Meta no longer has it" is final. After a network failure or a
+      // rate limit the link still works: opening it, or the rescue script
+      // (devtools/rescue-kuanli-media.mjs), fetches and keeps the file.
+      return isMediaGone(err) ? null : `/api/whatsapp/media/${media.id}`;
     }
   };
 

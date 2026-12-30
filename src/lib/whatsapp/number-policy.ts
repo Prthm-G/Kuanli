@@ -86,7 +86,9 @@ export async function loadNumberPolicy(
  *  - markArrival: a lead's message on a counsellor number marks them reached
  *    (mark_counsellor_reached is idempotent and checks the number itself).
  *  - mirrorMedia: the chat-media copy. That bucket is readable by every member,
- *    so a counsellor number keeps Meta's link only (via the media proxy).
+ *    so a counsellor number never uses it.
+ *  - keepPrivateMedia: a counsellor number's copy goes to the private bucket
+ *    instead (private-media.ts), because Meta drops the file after 7 days.
  */
 export function inboundActions(
   policy: NumberPolicy,
@@ -97,5 +99,6 @@ export function inboundActions(
     runAutomations: !policy.counsellorNumber,
     markArrival: policy.aiDisabled,
     mirrorMedia: o.mirrorSetting && !policy.counsellorNumber,
+    keepPrivateMedia: o.mirrorSetting && policy.counsellorNumber,
   };
 }
