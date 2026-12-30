@@ -7,7 +7,7 @@ import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useAuth } from '@/hooks/use-auth';
-import { browserLabel } from '@/lib/inbox/sender-label';
+import { browserLabel, loginLabel } from '@/lib/inbox/sender-label';
 import { createClient } from '@/lib/supabase/client';
 
 import { SettingsPanelHead } from './settings-panel-head';
@@ -19,6 +19,7 @@ interface DeletedChat {
   deleted_at: string;
   via: 'chat' | 'contact' | 'server';
   deleted_by_name: string | null;
+  deleted_by_login: string | null;
   signed_in_at: string | null;
   signed_in_ip: string | null;
   signed_in_browser: string | null;
@@ -57,7 +58,7 @@ export function ActivityPanel() {
       supabase
         .from('chat_delete_log')
         .select(
-          'id, deleted_at, via, deleted_by_name, signed_in_at, signed_in_ip, signed_in_browser, contact_name, phone, message_count'
+          'id, deleted_at, via, deleted_by_name, deleted_by_login, signed_in_at, signed_in_ip, signed_in_browser, contact_name, phone, message_count'
         )
         .order('deleted_at', { ascending: false })
         .limit(PAGE),
@@ -123,7 +124,7 @@ export function ActivityPanel() {
                     <p className="mt-0.5 text-muted-foreground">
                       {c.via === 'server'
                         ? 'Deleted on the server, not by a login'
-                        : `Deleted by ${c.deleted_by_name || 'a removed login'}`}
+                        : `Deleted by ${loginLabel(c.deleted_by_name, c.deleted_by_login) ?? 'a removed login'}`}
                       {`, ${when(c.deleted_at)}`}
                       {c.via === 'contact' ? ', with the contact' : ''}
                       {` · ${c.message_count} ${c.message_count === 1 ? 'message' : 'messages'}`}

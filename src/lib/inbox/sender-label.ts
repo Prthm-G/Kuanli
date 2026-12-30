@@ -1,18 +1,28 @@
 import type { Message } from '@/types';
 
+/** "Vinny @vinny25": the display name, which a member can change, with the username, which they cannot. */
+export function loginLabel(
+  name: string | null | undefined,
+  login: string | null | undefined
+): string | null {
+  if (!login) return name || null;
+  return name ? `${name} @${login}` : `@${login}`;
+}
+
 /**
- * Who sent an outgoing message (migration 118): the login's name, or that it
- * was typed on a counsellor's own phone, where WhatsApp does not say by whom.
- * Null for the student, the bot, and anything stored before this was recorded.
+ * Who sent an outgoing message, as the database stamped it (migration 118), or
+ * that it was typed on a counsellor's own phone, where WhatsApp does not say by
+ * whom. Null for the student, the bot, and anything stored before 118.
  */
 export function senderLabel(
-  message: Pick<Message, 'sender_type' | 'sender_id' | 'sent_via'>,
-  names: ReadonlyMap<string, string>
+  message: Pick<
+    Message,
+    'sender_type' | 'sender_name' | 'sender_login' | 'sent_via'
+  >
 ): string | null {
   if (message.sender_type !== 'agent') return null;
   if (message.sent_via === 'phone') return 'Sent from phone';
-  if (!message.sender_id || names.size === 0) return null; // names still loading
-  return names.get(message.sender_id) || 'Removed login';
+  return loginLabel(message.sender_name, message.sender_login);
 }
 
 /** "Chrome 160 on Windows" from a browser's user agent; null when unknown. */

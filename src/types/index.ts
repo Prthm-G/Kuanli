@@ -295,6 +295,8 @@ export interface Message {
   sender_type: SenderType;
   /** The login (auth user id) that sent it from Kuanli; filled by the database (118). */
   sender_id?: string;
+  sender_name?: string | null;
+  sender_login?: string | null;
   /** 'phone' = typed on a counsellor's own phone. Unset before 118 and on bot messages. */
   sent_via?: 'kuanli' | 'phone';
   content_type: ContentType;

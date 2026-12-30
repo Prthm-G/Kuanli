@@ -2,28 +2,21 @@ import { describe, expect, it } from 'vitest';
 
 import { browserLabel, senderLabel } from './sender-label';
 
-const names = new Map([['u1', 'Vinny (25406)']]);
-
 describe('senderLabel', () => {
-  it('names the login that sent it from Kuanli', () => {
+  it('shows the name with the username, so a changed name cannot pass for someone else', () => {
     expect(
-      senderLabel({ sender_type: 'agent', sender_id: 'u1', sent_via: 'kuanli' }, names)
-    ).toBe('Vinny (25406)');
+      senderLabel({ sender_type: 'agent', sent_via: 'kuanli', sender_name: 'Pratham Goel', sender_login: 'vinny' })
+    ).toBe('Pratham Goel @vinny');
   });
   it('says when it was typed on the phone', () => {
-    expect(senderLabel({ sender_type: 'agent', sent_via: 'phone' }, names)).toBe(
-      'Sent from phone'
-    );
+    expect(senderLabel({ sender_type: 'agent', sent_via: 'phone' })).toBe('Sent from phone');
   });
-  it('does not guess for a login that is gone, or for older messages', () => {
-    expect(
-      senderLabel({ sender_type: 'agent', sender_id: 'u9', sent_via: 'kuanli' }, names)
-    ).toBe('Removed login');
-    expect(senderLabel({ sender_type: 'agent' }, names)).toBeNull();
+  it('does not guess for messages from before it was recorded', () => {
+    expect(senderLabel({ sender_type: 'agent' })).toBeNull();
   });
   it('says nothing on the student’s and the bot’s messages', () => {
-    expect(senderLabel({ sender_type: 'customer' }, names)).toBeNull();
-    expect(senderLabel({ sender_type: 'bot' }, names)).toBeNull();
+    expect(senderLabel({ sender_type: 'customer' })).toBeNull();
+    expect(senderLabel({ sender_type: 'bot' })).toBeNull();
   });
 });
 

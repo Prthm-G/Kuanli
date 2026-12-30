@@ -247,11 +247,6 @@ export function MessageThread({
     };
   }, []);
 
-  const namesByUserId = useMemo(
-    () => new Map(profiles.map((p) => [p.user_id, p.full_name])),
-    [profiles],
-  );
-
   // 24-hour session timer
   const sessionInfo = useMemo(() => {
     if (!messages.length) return { expired: false, remaining: "" };
@@ -485,8 +480,6 @@ export function MessageThread({
         id: tempId,
         conversation_id: conversation.id,
         sender_type: "agent",
-        sender_id: user?.id,
-        sent_via: "kuanli",
         content_type: "text",
         content_text: text,
         status: "sending",
@@ -530,7 +523,7 @@ export function MessageThread({
         onUpdateMessage(tempId, { status: "failed" });
       }
     },
-    [conversation, onNewMessage, onUpdateMessage, user?.id]
+    [conversation, onNewMessage, onUpdateMessage]
   );
 
   const handleSendMedia = useCallback(
@@ -550,8 +543,6 @@ export function MessageThread({
         id: tempId,
         conversation_id: conversation.id,
         sender_type: "agent",
-        sender_id: user?.id,
-        sent_via: "kuanli",
         content_type: payload.kind,
         content_text: contentText,
         media_url: payload.mediaUrl,
@@ -598,7 +589,7 @@ export function MessageThread({
         void deleteAccountMedia(CHAT_MEDIA_BUCKET, payload.path).catch(() => {});
       }
     },
-    [conversation, onNewMessage, onUpdateMessage, user?.id],
+    [conversation, onNewMessage, onUpdateMessage],
   );
 
   const handleStatusChange = useCallback(
@@ -684,8 +675,6 @@ export function MessageThread({
         id: tempId,
         conversation_id: conversation.id,
         sender_type: "agent",
-        sender_id: user?.id,
-        sent_via: "kuanli",
         content_type: "template",
         content_text: renderedBody,
         template_name: template.name,
@@ -735,7 +724,7 @@ export function MessageThread({
         onUpdateMessage(tempId, { status: "failed" });
       }
     },
-    [conversation, onNewMessage, onUpdateMessage, user?.id],
+    [conversation, onNewMessage, onUpdateMessage],
   );
 
   // Build a quick id → Message map so reply quotes can be rendered without
@@ -1247,7 +1236,7 @@ export function MessageThread({
                           reactions={msgReactions}
                           currentUserId={user?.id}
                           onToggleReaction={handlePillToggle}
-                          sentBy={senderLabel(msg, namesByUserId)}
+                          sentBy={senderLabel(msg)}
                         />
                       </MessageActions>
                     );
