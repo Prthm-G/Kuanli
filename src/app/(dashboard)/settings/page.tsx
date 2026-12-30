@@ -18,6 +18,7 @@ import { FollowupsPanel } from '@/components/settings/followups-panel';
 import { FeeTemplatesPanel } from '@/components/settings/fee-templates-panel';
 import { CourseContentPanel } from '@/components/settings/course-content-panel';
 import { MembersTab } from '@/components/settings/members-tab';
+import { ActivityPanel } from '@/components/settings/activity-panel';
 import {
   resolveSection,
   type SettingsSection,
@@ -26,7 +27,7 @@ import {
 export default function SettingsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { defaultCurrency } = useAuth();
+  const { defaultCurrency, isOwner } = useAuth();
   const { mode } = useTheme();
 
   // The URL (`?tab=`) is the single source of truth for the active
@@ -65,6 +66,7 @@ export default function SettingsPage() {
     courses: <CourseContentPanel />,
     followups: <FollowupsPanel />,
     members: <MembersTab />,
+    activity: <ActivityPanel />,
   };
 
   return (
@@ -80,7 +82,7 @@ export default function SettingsPage() {
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[236px_minmax(0,1fr)] lg:items-start">
-        <SettingsRail active={section} onSelect={go} hints={hints} />
+        <SettingsRail active={section} onSelect={go} hints={hints} isOwner={isOwner} />
         <div className="min-w-0">{panel[section]}</div>
       </div>
     </div>

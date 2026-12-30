@@ -26,6 +26,8 @@ interface MessageBubbleProps {
   reactions?: MessageReaction[];
   currentUserId?: string;
   onToggleReaction?: (emoji: string) => void;
+  /** Who sent it, for outgoing messages (see senderLabel). */
+  sentBy?: string | null;
 }
 
 function StatusIcon({ status }: { status: Message["status"] }) {
@@ -276,6 +278,7 @@ export function MessageBubble({
   reactions,
   currentUserId,
   onToggleReaction,
+  sentBy,
 }: MessageBubbleProps) {
   const isAgent = message.sender_type === "agent" || message.sender_type === "bot";
   const time = format(new Date(message.created_at), "HH:mm");
@@ -321,7 +324,7 @@ export function MessageBubble({
               isAgent ? "text-primary-foreground/70" : "text-muted-foreground",
             )}
           >
-            {time}
+            {sentBy ? `${sentBy} · ${time}` : time}
           </span>
           {isAgent && <StatusIcon status={message.status} />}
         </div>

@@ -702,6 +702,7 @@ async function processEchoItem(
   const { error: msgError } = await supabaseAdmin().from('messages').insert({
     conversation_id: conversation.id,
     sender_type: 'agent',
+    sent_via: 'phone',
     content_type: contentType,
     content_text: contentText,
     media_url: mediaUrl,
@@ -991,6 +992,7 @@ async function historyRow(
   return {
     conversation_id: conversationId,
     sender_type: planned.senderType,
+    sent_via: planned.senderType === 'agent' ? 'phone' : null,
     content_type: planned.placeholder ? 'text' : historyContentType(m.type),
     content_text: content.contentText,
     media_url: content.mediaUrl,

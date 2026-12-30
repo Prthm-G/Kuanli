@@ -293,7 +293,10 @@ export interface Message {
   id: string;
   conversation_id: string;
   sender_type: SenderType;
+  /** The login (auth user id) that sent it from Kuanli; filled by the database (118). */
   sender_id?: string;
+  /** 'phone' = typed on a counsellor's own phone. Unset before 118 and on bot messages. */
+  sent_via?: 'kuanli' | 'phone';
   content_type: ContentType;
   content_text?: string;
   media_url?: string;

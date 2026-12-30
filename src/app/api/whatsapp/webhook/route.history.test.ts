@@ -580,6 +580,10 @@ describe('webhook: photos on arrival', () => {
       expect(inserted().map((r) => r.media_url)).toEqual([
         '/api/whatsapp/media/900000000000001',
       ]);
+      // 118: typed on the counsellor's phone, not sent from Kuanli.
+      expect(inserted()[0].sent_via).toBe(
+        field === 'smb_message_echoes' ? 'phone' : undefined
+      );
     }
   );
 

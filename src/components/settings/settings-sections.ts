@@ -3,6 +3,7 @@ import {
   Coins,
   FileText,
   GraduationCap,
+  History,
   LayoutGrid,
   Palette,
   PlugZap,
@@ -35,18 +36,20 @@ export const SETTINGS_SECTIONS = [
   'courses',
   'followups',
   'members',
+  'activity',
 ] as const;
 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export const DEFAULT_SECTION: SettingsSection = 'overview';
 
-/** Rail grouping. `adminOnly` items are hidden for non-admins. */
+/** Rail grouping. `ownerOnly` items are hidden for everyone but the owner. */
 export interface SectionMeta {
   id: SettingsSection;
   label: string;
   icon: LucideIcon;
   group: 'top' | 'account' | 'workspace';
+  ownerOnly?: boolean;
 }
 
 export const SECTION_META: Record<SettingsSection, SectionMeta> = {
@@ -121,6 +124,13 @@ export const SECTION_META: Record<SettingsSection, SectionMeta> = {
     label: 'Team members',
     icon: UsersRound,
     group: 'workspace',
+  },
+  activity: {
+    id: 'activity',
+    label: 'Deleted chats & sign-ins',
+    icon: History,
+    group: 'workspace',
+    ownerOnly: true,
   },
 };
 
