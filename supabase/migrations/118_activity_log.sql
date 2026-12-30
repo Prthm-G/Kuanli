@@ -8,6 +8,8 @@
 --     are recorded from the contact.
 --  3. owner_signin_log + claim_owner_signin_pings(): polled by the n8n workflow "Kuanli Owner Sign-in Alert". It reads
 --     GoTrue's own tables instead of adding a trigger there: a fault here can never stop a login.
+--  4. Members lose INSERT on profiles. The role guard covers only updates, so a removed member whose token still worked
+--     could add themselves back as owner. The app creates members with the service role only.
 -- Both records: the owner reads, nobody writes through the API. Idempotent. Rollback: 118_rollback.sql.
 SET LOCAL lock_timeout = '10s';
 
@@ -31,6 +33,8 @@ END $function$;
 DROP TRIGGER IF EXISTS stamp_message_sender ON public.messages;
 CREATE TRIGGER stamp_message_sender BEFORE INSERT ON public.messages
   FOR EACH ROW EXECUTE FUNCTION public.stamp_message_sender();
+
+REVOKE INSERT ON public.profiles FROM authenticated, anon;
 
 -- No foreign keys: a record outlives the chat, the contact and the login.
 CREATE TABLE IF NOT EXISTS public.chat_delete_log (
@@ -129,9 +133,10 @@ CREATE TRIGGER zz_log_chat_delete BEFORE DELETE ON public.contacts FOR EACH ROW 
 CREATE OR REPLACE FUNCTION public.watched_owner_logins() RETURNS TABLE(account_id uuid, user_id uuid)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $function$
   SELECT p.account_id, p.user_id FROM profiles p WHERE p.account_role = 'owner'
-  UNION
-  SELECT l.account_id, l.user_id FROM owner_signin_log l
-   WHERE NOT EXISTS (SELECT 1 FROM profiles p WHERE p.user_id = l.user_id AND p.account_role = 'owner')
+  UNION ALL
+  (SELECT DISTINCT ON (l.user_id) l.account_id, l.user_id FROM owner_signin_log l
+    WHERE NOT EXISTS (SELECT 1 FROM profiles p WHERE p.user_id = l.user_id AND p.account_role = 'owner')
+    ORDER BY l.user_id, EXISTS (SELECT 1 FROM ops_bot_owner o WHERE o.account_id = l.account_id AND o.chat_id IS NOT NULL) DESC, l.id)
 $function$;
 
 -- Records new owner sign-ins. From the live logins, plus GoTrue's audit entries for one that signed out before we looked.

@@ -10,3 +10,4 @@ DROP FUNCTION IF EXISTS public.watched_owner_logins();
 DROP FUNCTION IF EXISTS public.log_chat_delete();
 DROP FUNCTION IF EXISTS public.is_app_address(inet);
 DROP FUNCTION IF EXISTS public.stamp_message_sender();
+GRANT INSERT ON public.profiles TO authenticated;
