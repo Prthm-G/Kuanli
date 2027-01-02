@@ -2,7 +2,8 @@
 // Usernames and the password-change gate. Pure, no Supabase, no
 // Node APIs: the login page and middleware (edge) import it too.
 //
-// Members sign in with a username, not an email. GoTrue only knows
+// Members sign in with their 10-digit phone number (the seat stays when the
+// person changes); the owner keeps a name. GoTrue only knows
 // emails, so a username is stored as the login email
 // `<username>@users.kuanli.invalid`. `.invalid` is reserved (RFC 2606)
 // and never resolves, so no mail can ever go to one of these addresses.
@@ -13,6 +14,8 @@
 // `app_metadata.must_change_password = true`. Middleware holds that
 // member on /set-password until they choose their own.
 // ============================================================
+
+import { normalizeWaNumber } from "@/lib/counsellors/counsellors";
 
 export const LOGIN_EMAIL_DOMAIN = "users.kuanli.invalid";
 
@@ -32,6 +35,11 @@ export function normalizeUsername(raw: unknown): string | null {
   return USERNAME_RE.test(u) ? u : null;
 }
 
+/** The login ID of a new member: a 10-digit Indian mobile, however it is typed. Null otherwise. */
+export function phoneLoginId(raw: unknown): string | null {
+  return typeof raw === "string" ? (normalizeWaNumber(raw)?.slice(2) ?? null) : null;
+}
+
 export function usernameToEmail(username: string): string {
   return `${username}@${LOGIN_EMAIL_DOMAIN}`;
 }
@@ -46,7 +54,8 @@ export function emailToUsername(email: string | null | undefined): string | null
 }
 
 /**
- * What the login box sends to GoTrue. A username maps to its login
+ * What the login box sends to GoTrue. A phone number (with or without +91,
+ * spaces or a leading 0) or a username maps to its login
  * email; anything with an "@" passes through, so a member who still
  * has an email login can sign in with it.
  */
@@ -54,7 +63,7 @@ export function loginEmailFor(input: string): string | null {
   const t = input.trim();
   if (!t) return null;
   if (t.includes("@")) return t.toLowerCase();
-  const u = normalizeUsername(t);
+  const u = phoneLoginId(t) ?? normalizeUsername(t);
   return u ? usernameToEmail(u) : null;
 }
 

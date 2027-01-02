@@ -28,10 +28,10 @@ export default function LoginPage() {
     e.preventDefault();
     setError(null);
 
-    // A username maps to its internal login email; an email passes through.
+    // A phone number or username maps to its internal login email; an email passes through.
     const email = loginEmailFor(username);
     if (!email) {
-      setError("Enter your username");
+      setError("Enter your phone number");
       return;
     }
     setLoading(true);
@@ -44,7 +44,7 @@ export default function LoginPage() {
     if (error) {
       setError(
         /invalid login credentials/i.test(error.message)
-          ? "Wrong username or password"
+          ? "Wrong phone number or password"
           : /banned/i.test(error.message)
             ? "This login has been removed. Ask your admin."
             : error.message,
@@ -73,7 +73,7 @@ export default function LoginPage() {
           </div>
           <CardTitle className="text-xl text-white">Welcome back</CardTitle>
           <CardDescription className="text-slate-400">
-            Sign in with your username
+            Sign in with your phone number
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -86,7 +86,7 @@ export default function LoginPage() {
 
             <div className="flex flex-col gap-2">
               <Label htmlFor="username" className="text-slate-400">
-                Username
+                Phone number
               </Label>
               <Input
                 id="username"
@@ -95,7 +95,7 @@ export default function LoginPage() {
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
-                placeholder="e.g. riya"
+                placeholder="10 digits"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 required

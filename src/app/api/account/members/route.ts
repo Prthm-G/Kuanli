@@ -1,6 +1,6 @@
 // ============================================================
 // GET  /api/account/members — roster.
-// POST /api/account/members — add a member by username. Admin+.
+// POST /api/account/members — add a member by phone number. Admin+.
 //
 // GET
 //
@@ -16,7 +16,7 @@
 //   (profiles.id, for the Owner selector and lead rotation) are admin+
 //   too.
 //
-// POST { username, fullName, role } → { login, password, profileId }
+// POST { username: 10-digit mobile, fullName, role } → { login, password, profileId }
 //   Creates the login with a one-time password, shown to the admin
 //   once. `profileId` lets the dialog add a Counsellor to the lead
 //   rotation next (add_counsellor, migration 098); null if the lookup
@@ -37,7 +37,7 @@ import {
   MemberLoginError,
 } from "@/lib/auth/member-logins";
 import { canManageMembers, isAccountRole } from "@/lib/auth/roles";
-import { emailToUsername, normalizeUsername } from "@/lib/auth/username";
+import { emailToUsername, phoneLoginId } from "@/lib/auth/username";
 import { supabaseAdmin } from "@/lib/automations/admin-client";
 import {
   checkRateLimit,
@@ -130,12 +130,11 @@ export async function POST(request: Request) {
       | { username?: unknown; fullName?: unknown; role?: unknown }
       | null;
 
-    const username = normalizeUsername(body?.username);
+    const username = phoneLoginId(body?.username);
     if (!username) {
       return NextResponse.json(
         {
-          error:
-            "Username must be 3-32 characters: letters, numbers, dot, dash or underscore",
+          error: "Enter a 10-digit Indian mobile number",
         },
         { status: 400 },
       );

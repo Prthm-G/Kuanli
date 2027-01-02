@@ -7,6 +7,7 @@ import {
   loginEmailFor,
   mustChangePassword,
   normalizeUsername,
+  phoneLoginId,
   passwordGate,
   usernameToEmail,
 } from './username';
@@ -23,6 +24,19 @@ describe('normalizeUsername', () => {
       expect(normalizeUsername(bad)).toBeNull();
     }
     expect(normalizeUsername('a'.repeat(32))).toBe('a'.repeat(32));
+  });
+});
+
+describe('phone login ID', () => {
+  it('is the 10 digits, however the number is typed', () => {
+    for (const typed of ['9000000001', '+91 90000 00001', '919000000001', '09000000001', ' 90000-00001 ']) {
+      expect(phoneLoginId(typed)).toBe('9000000001');
+      expect(loginEmailFor(typed)).toBe(`9000000001@${LOGIN_EMAIL_DOMAIN}`);
+    }
+  });
+
+  it('refuses a name and a number that is not an Indian mobile', () => {
+    for (const bad of ['riya', '900000000', '1234567890', '', 9000000001, null]) expect(phoneLoginId(bad)).toBeNull();
   });
 });
 

@@ -3,11 +3,12 @@
 // ============================================================
 // AddMemberDialog + LoginCredentials
 //
-// Add member: name + username + role → POST /api/account/members.
+// Add member: name + phone number + role → POST /api/account/members.
 // The server returns a one-time password, shown here ONCE. The admin
 // copies it or sends it on WhatsApp; the member signs in with it and
-// picks their own password. Re-adding a removed member's username
-// brings their old login back.
+// picks their own password. The phone number is the login ID, so a
+// counsellor's WhatsApp number is asked for once. Re-adding a removed
+// member's number brings their old login back.
 //
 // LoginCredentials is the "send this to them" panel, shared with the
 // Reset password flow in the Members tab.
@@ -42,6 +43,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { phoneLoginId } from '@/lib/auth/username';
 import { roleLabel } from './role-meta';
 import {
   isStrayClose,
@@ -68,7 +70,7 @@ function credentialsMessage(c: IssuedCredentials): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   return [
     'Your Kuanli login',
-    `Username: ${c.login}`,
+    `Login ID: ${c.login}`,
     `One-time password: ${c.password}`,
     `Sign in at ${origin}/login and choose your own password.`,
   ].join('\n');
@@ -89,7 +91,7 @@ export function LoginCredentials({ credentials }: { credentials: IssuedCredentia
   return (
     <div className="space-y-3 py-2">
       <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 rounded-md border border-border bg-muted px-3 py-2 text-sm">
-        <dt className="text-muted-foreground">Username</dt>
+        <dt className="text-muted-foreground">Login ID</dt>
         <dd className="font-mono text-foreground">{credentials.login}</dd>
         <dt className="text-muted-foreground">One-time password</dt>
         <dd className="font-mono text-base tracking-wider text-foreground select-all">
@@ -138,7 +140,7 @@ interface AddMemberDialogProps {
 
 export function AddMemberDialog({ open, onOpenChange, onCreated }: AddMemberDialogProps) {
   const [fullName, setFullName] = useState('');
-  const [username, setUsername] = useState('');
+  const [phone, setPhone] = useState('');
   const [role, setRole] = useState<MemberRole>('agent');
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<
@@ -147,13 +149,15 @@ export function AddMemberDialog({ open, onOpenChange, onCreated }: AddMemberDial
   // Counsellor only: the rotation entry, and what add_counsellor did.
   const isCounsellor = role === 'agent';
   const rotation = useRotationForm(open && isCounsellor, fullName);
+  // The login ID. A counsellor's is the WhatsApp number of the rotation form.
+  const username = phoneLoginId(isCounsellor ? rotation.waNumber : phone);
   const [outcome, setOutcome] = useState<RotationOutcome | null>(null);
   const joined = outcome && outcome.kind !== 'error' ? outcome : null;
   const needsRetry = !!result && isCounsellor && outcome?.kind === 'error';
 
   function reset() {
     setFullName('');
-    setUsername('');
+    setPhone('');
     setRole('agent');
     setSubmitting(false);
     setResult(null);
@@ -233,7 +237,7 @@ export function AddMemberDialog({ open, onOpenChange, onCreated }: AddMemberDial
               </DialogTitle>
               <DialogDescription className="text-muted-foreground">
                 {result.restored
-                  ? 'This username belonged to a removed member. Their old login is back, with a new one-time password.'
+                  ? 'This number belonged to a removed member. Their old login is back, with a new one-time password.'
                   : 'Send these details to your teammate. They choose their own password the first time they sign in.'}
               </DialogDescription>
             </DialogHeader>
@@ -290,8 +294,8 @@ export function AddMemberDialog({ open, onOpenChange, onCreated }: AddMemberDial
             <DialogHeader>
               <DialogTitle className="text-popover-foreground">Add a member</DialogTitle>
               <DialogDescription className="text-muted-foreground">
-                Pick a username. Kuanli gives you a one-time password to send
-                them. No email needed.
+                They sign in with their phone number. Kuanli gives you a one-time
+                password to send them.
               </DialogDescription>
             </DialogHeader>
 
@@ -308,26 +312,6 @@ export function AddMemberDialog({ open, onOpenChange, onCreated }: AddMemberDial
                   maxLength={80}
                   className="bg-muted border-border text-foreground placeholder:text-muted-foreground"
                 />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="member-username" className="text-muted-foreground">
-                  Username
-                </Label>
-                <Input
-                  id="member-username"
-                  placeholder="e.g. simran"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value.toLowerCase())}
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  maxLength={32}
-                  className="bg-muted border-border text-foreground font-mono placeholder:text-muted-foreground"
-                />
-                <p className="text-xs text-muted-foreground">
-                  3-32 characters: letters, numbers, dot, dash or underscore.
-                </p>
               </div>
 
               <div className="space-y-2">
@@ -350,10 +334,38 @@ export function AddMemberDialog({ open, onOpenChange, onCreated }: AddMemberDial
                 <p className="text-xs text-muted-foreground">{ROLE_DESCRIPTIONS[role]}</p>
               </div>
 
+              {!isCounsellor && (
+                <div className="space-y-2">
+                  <Label htmlFor="member-phone" className="text-muted-foreground">
+                    Phone number
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm text-muted-foreground">+91</span>
+                    <Input
+                      id="member-phone"
+                      inputMode="numeric"
+                      placeholder="10 digits"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      maxLength={16}
+                      className="bg-muted border-border text-foreground font-mono placeholder:text-muted-foreground"
+                    />
+                  </div>
+                  <p
+                    className={`text-xs ${phone.trim() && !username ? 'text-red-400' : 'text-muted-foreground'}`}
+                  >
+                    {phone.trim() && !username
+                      ? 'Enter a 10-digit Indian mobile number.'
+                      : 'This is their login ID.'}
+                  </p>
+                </div>
+              )}
+
               {isCounsellor && (
                 <>
                   <RotationFields form={rotation} idPrefix="member-rotation" />
                   <p className="text-xs text-muted-foreground">
+                    The WhatsApp number is also their login ID.{' '}
                     They join the lead rotation switched off. It turns on once
                     they join the Telegram leads bot and you switch on Takes
                     leads.
@@ -375,7 +387,7 @@ export function AddMemberDialog({ open, onOpenChange, onCreated }: AddMemberDial
                 disabled={
                   submitting ||
                   !fullName.trim() ||
-                  !username.trim() ||
+                  !username ||
                   (isCounsellor && !rotation.ready)
                 }
                 className="bg-primary hover:bg-primary/90 text-primary-foreground"

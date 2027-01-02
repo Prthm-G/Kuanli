@@ -462,7 +462,7 @@ export function MembersTab() {
                       </div>
                       {(member.username || member.email) && (
                         <p className="truncate text-xs text-muted-foreground">
-                          {member.username ? `@${member.username}` : member.email}
+                          {member.username ?? member.email}
                         </p>
                       )}
                       {(() => {
@@ -728,7 +728,7 @@ export function MembersTab() {
               <span className="font-medium text-muted-foreground">
                 {removingMember?.full_name || 'this teammate'}
               </span>{' '}
-              from the account? They&apos;ll be signed out immediately and can&apos;t sign back in. To bring them back later, use Add member with the same username.
+              from the account? They&apos;ll be signed out immediately and can&apos;t sign back in. To bring them back later, use Add member with the same phone number.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="bg-popover border-border">
